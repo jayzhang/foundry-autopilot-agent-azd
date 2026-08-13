@@ -50,7 +50,7 @@ Write-Host "Token length: $($aiAzureToken.Length)"
 $headers = @{
     "Content-Type" = "application/json"
     "Accept" = "application/json"
-    "Authorization" = "******"
+    "Authorization" = "Bearer $($aiAzureToken)"
 }
 
 Write-Host "Creating agent version at: $agentUrl"

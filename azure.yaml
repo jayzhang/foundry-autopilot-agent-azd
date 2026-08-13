@@ -1,20 +1,62 @@
-name: foundry-a365
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
 
-hooks:
-  postprovision:
-    shell: pwsh
-    run: ./scripts/post-provision.ps1
-    interactive: true
-    continueOnError: false
-
-# services:
-#   web:
-#     project: ./src
-#     language: csharp
-#     host: foundry.containeragent
-    # hooks:
-    #   # This hook runs before this specific service is built
-    #   prebuild:
-    #     posix:
-    #       shell: sh
-    #       run: ./service-prebuild.sh
+requiredVersions:
+  extensions:
+    azure.ai.agents: '>=1.0.0-beta.4'
+name: foundry-autopilot-dw
+services:
+  ai-project:
+    host: azure.ai.project
+  foundry-autopilot-dw:
+    host: azure.ai.agent
+    metadata:
+      tags:
+        - AI Agent Hosting
+        - Activity Protocol
+        - Bring Your Own
+        - Python
+    project: src/hello_world_a365_agent
+    language: python
+    uses:
+      - ai-project
+    kind: hosted
+    name: foundry-autopilot-dw
+    displayName: Foundry Autopilot DW (Python, Activity)
+    description: >
+      A  real sample agent using the Activity protocol with a bring-your-own
+      approach. Uses the M365 Agents SDK for
+      activity processing and outbound channel delivery, hosted by
+      azure-ai-agentserver-activity for the Foundry platform contract.
+    protocols:
+      - protocol: activity
+        version: 2.0.0
+    agentEndpoint:
+      protocols:
+        - activity
+    activity:
+      useCase: digital_worker
+      publish:
+        publishAsAutopilot: true
+        publishScope: tenant
+        canRespondWithoutMention: true
+        appVersion: 1.0.0
+        agentDisplayName: Foundry Autopilot DW (Python, Activity)
+        shortDescription: Foundry A365 Agent deployed via Azure Developer CLI
+        fullDescription: A Foundry A365 agent example that demonstrates integration with Microsoft 365 and Azure Cognitive Services.
+        developerName: Azure Developer
+        developerWebsiteUrl: https://azure.microsoft.com
+        privacyUrl: https://privacy.microsoft.com
+        termsOfUseUrl: https://www.microsoft.com/legal/terms-of-use
+        agenticUserTemplate:
+          id: digitalWorkerTemplate
+          file: agenticUserTemplateManifest.json
+          schemaVersion: 0.1.0-preview
+          communicationProtocol: activityProtocol
+    container:
+      resources:
+        cpu: '0.5'
+        memory: 1.0Gi
+    docker:
+      path: Dockerfile
+infra:
+  provider: microsoft.foundry
