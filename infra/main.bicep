@@ -1,17 +1,29 @@
-targetScope = 'resourceGroup'
+targetScope = 'subscription'
 
 // =================================================================================================
 // Main parameters
 // =================================================================================================
 
+@description('Foundry project name supplied by the microsoft.foundry provider. Kept for provider parameter compatibility.')
+param foundryProjectName string
+
 @minLength(1)
 @maxLength(64)
 @description('Name of the application. Used to ensure resource names are unique.')
-param environmentName string
+param environmentName string = foundryProjectName
 
 @minLength(1)
 @description('Primary location for all resources')
 param location string
+
+@description('Principal ID supplied by the microsoft.foundry provider. Kept for provider parameter compatibility.')
+param principalId string = ''
+
+@description('Resource group name supplied by the microsoft.foundry provider. Kept for provider parameter compatibility.')
+param resourceGroupName string
+
+@description('Resource token salt supplied by the microsoft.foundry provider. Kept for provider parameter compatibility.')
+param resourceTokenSalt string = ''
 
 // =================================================================================================
 // Project module parameters
@@ -53,12 +65,23 @@ param modelVersion string = '2025-04-14'
 param tags object = {}
 
 // =================================================================================================
+// Resource group
+// =================================================================================================
+
+resource targetResourceGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
+  name: resourceGroupName
+  location: location
+  tags: tags
+}
+
+// =================================================================================================
 // Module deployments
 // =================================================================================================
 
 // 1. Deploy the project module (Cognitive Services account, project, and Container Registry)
 module project 'modules/project.bicep' = {
   name: 'project-deployment'
+  scope: targetResourceGroup
   params: {
     accountName: accountName
     projectName: projectName
@@ -79,22 +102,16 @@ module project 'modules/project.bicep' = {
 @description('ACR login server endpoint')
 output AZURE_CONTAINER_REGISTRY_ENDPOINT string = project.outputs.acrloginServer
 
-output AZURE_AI_PROJECT_ENDPOINT string = project.outputs.foundryProjectEndpoint
+output FOUNDRY_PROJECT_ENDPOINT string = project.outputs.foundryProjectEndpoint
 
-output SUBSCRIPTION_ID string = subscription().subscriptionId
+output AZURE_AI_PROJECT_ID string = project.outputs.foundryProjectResourceId
 
-output RESOURCE_GROUP string = resourceGroup().name
+output AZURE_AI_ACCOUNT_NAME string = accountName
 
-output LOCATION string = location
+output AZURE_AI_PROJECT_NAME string = projectName
 
-output ACCOUNT_NAME string = accountName
+// These sample-specific names have no microsoft.foundry canonical output key.
+// Lower camel case avoids ARM SDK mangling of all-caps output names.
+output agentName string = agentName
 
-output PROJECT_NAME string = projectName
-
-output AGENT_NAME string = agentName
-
-output TENANT_ID string = tenant().tenantId
-
-output PROJECT_PRINCIPAL_ID string = project.outputs.foundryProjectPrincipalId
-
-output MODEL_NAME string = modelName
+output modelName string = modelName

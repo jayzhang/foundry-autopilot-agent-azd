@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 Write-Host "Starting post-provision script..."
 
-Write-Host "Resources were deployed to: location $env:LOCATION subscriptionId $env:SUBSCRIPTION_ID agentName $env:AGENT_NAME"
+Write-Host "Resources were deployed to: location $env:AZURE_LOCATION subscriptionId $env:AZURE_SUBSCRIPTION_ID agentName $env:agentName"
 
 # Write-Host "===============Building and pushing Docker image==============="
 & "$PSScriptRoot/build-docker-image-acr.ps1"

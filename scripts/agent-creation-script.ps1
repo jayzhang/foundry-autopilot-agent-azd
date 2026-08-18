@@ -1,13 +1,13 @@
 $ErrorActionPreference = "Stop"
 
-$AzureAIProjectEndpoint = $env:AZURE_AI_PROJECT_ENDPOINT
-$AgentName = $env:AGENT_NAME
+$AzureAIProjectEndpoint = $env:FOUNDRY_PROJECT_ENDPOINT
+$AgentName = $env:agentName
 $AzureContainerRegistryEndpoint = $env:AZURE_CONTAINER_REGISTRY_ENDPOINT
 
 # Runtime settings injected into the hosted agent container.
-$authorityEndpoint = "https://login.microsoftonline.com/$($env:TENANT_ID)"
-$azureOpenAIEndpoint = "https://$($env:ACCOUNT_NAME).openai.azure.com/"
-$modelDeployment = $env:MODEL_NAME
+$authorityEndpoint = "https://login.microsoftonline.com/$($env:AZURE_TENANT_ID)"
+$azureOpenAIEndpoint = "https://$($env:AZURE_AI_ACCOUNT_NAME).openai.azure.com/"
+$modelDeployment = $env:modelName
 
 $agentUrl = "$($AzureAIProjectEndpoint)/agents/$($AgentName)/versions?api-version=2025-11-15-preview"
 
@@ -125,7 +125,7 @@ if ($provisioningStatus -ne "active") {
 }
 
 # Grant Cognitive Services User on the Foundry account to the default instance identity.
-$accountScope = "/subscriptions/$($env:SUBSCRIPTION_ID)/resourceGroups/$($env:RESOURCE_GROUP)/providers/Microsoft.CognitiveServices/accounts/$($env:ACCOUNT_NAME)"
+$accountScope = "/subscriptions/$($env:AZURE_SUBSCRIPTION_ID)/resourceGroups/$($env:AZURE_RESOURCE_GROUP)/providers/Microsoft.CognitiveServices/accounts/$($env:AZURE_AI_ACCOUNT_NAME)"
 $cognitiveServicesUserRoleId = "a97b65f3-24c7-4388-baec-2e87135dc908"
 
 Write-Host "Granting Cognitive Services User role to client id $agentDefaultInstanceClientId on scope $accountScope"

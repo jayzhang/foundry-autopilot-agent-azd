@@ -1,22 +1,68 @@
-param(
-    [Parameter(Mandatory = $true)]
-    [string]$BlueprintClientId
-)
-
 $ErrorActionPreference = "Stop"
 
-Write-Host "Starting post-provision script..."
+Write-Host "Starting Digital Worker publish script..."
 
-Write-Host "Resources were deployed to: location $env:LOCATION subscriptionId $env:SUBSCRIPTION_ID agentName $env:AGENT_NAME"
+function Import-AzdEnvironment {
+    param([string]$ProjectRoot)
 
-$AzureAIProjectEndpoint = $env:AZURE_AI_PROJECT_ENDPOINT
-$AgentName = $env:AGENT_NAME
+    $configPath = Join-Path $ProjectRoot ".azure/config.json"
+    if (-not (Test-Path $configPath)) {
+        throw "Cannot find '$configPath'. Run this script from an azd project after 'azd deploy'."
+    }
+
+    $environmentName = (Get-Content $configPath -Raw | ConvertFrom-Json).defaultEnvironment
+    if ([string]::IsNullOrWhiteSpace($environmentName)) {
+        throw "No default azd environment is configured in '$configPath'."
+    }
+
+    $environmentPath = Join-Path $ProjectRoot ".azure/$environmentName/.env"
+    if (-not (Test-Path $environmentPath)) {
+        throw "Cannot find '$environmentPath'. Run 'azd deploy' for environment '$environmentName' first."
+    }
+
+    foreach ($line in Get-Content $environmentPath) {
+        if ($line -notmatch '^(?<key>[A-Za-z_][A-Za-z0-9_]*)=(?<value>.*)$') {
+            continue
+        }
+
+        $key = $Matches.key
+        if (-not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) {
+            continue
+        }
+
+        $value = $Matches.value
+        if ($value.Length -ge 2 -and $value.StartsWith('"') -and $value.EndsWith('"')) {
+            $value = $value.Substring(1, $value.Length - 2).Replace('\"', '"')
+        }
+
+        [Environment]::SetEnvironmentVariable($key, $value, 'Process')
+    }
+}
+
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Import-AzdEnvironment -ProjectRoot $projectRoot
+
+$AzureAIProjectEndpoint = $env:AGENT_FOUNDRY_AUTOPILOT_DW_PROJECT_ENDPOINT
+$AgentName = $env:AGENT_FOUNDRY_AUTOPILOT_DW_NAME
+$BlueprintClientId = $env:AGENT_FOUNDRY_AUTOPILOT_DW_BLUEPRINT_CLIENT_ID
+
+foreach ($requiredVariable in @(
+    "AGENT_FOUNDRY_AUTOPILOT_DW_PROJECT_ENDPOINT",
+    "AGENT_FOUNDRY_AUTOPILOT_DW_NAME",
+    "AGENT_FOUNDRY_AUTOPILOT_DW_BLUEPRINT_CLIENT_ID"
+)) {
+    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($requiredVariable))) {
+        throw "Required environment variable '$requiredVariable' is not set. Run 'azd deploy' for this agent first."
+    }
+}
+
+Write-Host "Resources were deployed to: location $env:AZURE_LOCATION subscriptionId $env:AZURE_SUBSCRIPTION_ID agentName $AgentName"
 
 $agentPublishUrl = "$($AzureAIProjectEndpoint)/agents/$($AgentName)/microsoft365/publish?api-version=2025-11-15-preview"
 
 # Construct JSON body based on Microsoft365PublishRequest
 $body = @{
-    agentDisplayName            = $env:AGENT_NAME
+    agentDisplayName            = $AgentName
     publishAsAutopilot          = $true
     publishScope                = "Tenant"
     appVersion                  = "1.0.0"
@@ -63,13 +109,18 @@ try{
     $response | ConvertTo-Json -Depth 5 | Write-Host
 }
 catch {
-        $err = $_.ErrorDetails.Message | ConvertFrom-Json
+    $errorBody = $_.ErrorDetails.Message
+    $err = $errorBody | ConvertFrom-Json
     if ($err.error.code -eq "UserError" -and
         $err.error.message -like "*version already exists*") {
 
         Write-Host "A digital worker is already published with this version. Ignoring."
     }
     else {
+        $requestId = $err.error.additionalInfo.request_id
+        if (-not [string]::IsNullOrWhiteSpace($requestId)) {
+            throw "Digital Worker publish failed with request ID ${requestId}: $($err.error.code) - $($err.error.message)"
+        }
         throw
     }
 }

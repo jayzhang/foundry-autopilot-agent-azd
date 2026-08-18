@@ -131,7 +131,7 @@ curl -N \
   -H "Accept: text/event-stream" \
   -H "Cache-Control: no-cache" \
   -H "Foundry-Features: HostedAgents=V1Preview" \
-  "https://$ACCOUNT_NAME.services.ai.azure.com/api/projects/$PROJECT_NAME/agents/$AGENT_NAME/sessions/$SESSION_NAME:logstream?api-version=2025-11-15-preview"
+"https://$AZURE_AI_ACCOUNT_NAME.services.ai.azure.com/api/projects/$AZURE_AI_PROJECT_NAME/agents/$agentName/sessions/$SESSION_NAME:logstream?api-version=2025-11-15-preview"
 ```
 
 ---

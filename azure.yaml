@@ -57,6 +57,7 @@ services:
         cpu: '0.5'
         memory: 1.0Gi
     docker:
-      path: Dockerfile
+      path: foundry-infra/Dockerfile
+      remoteBuild: true
 infra:
   provider: microsoft.foundry

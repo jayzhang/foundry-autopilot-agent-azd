@@ -118,4 +118,6 @@ output acrloginServer string = containerRegistry.properties.loginServer
 
 output foundryProjectEndpoint string = project.properties.endpoints['AI Foundry API']
 
+output foundryProjectResourceId string = project.id
+
 output foundryProjectPrincipalId string = project.identity.principalId
