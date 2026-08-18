@@ -93,16 +93,41 @@ az login
 azd auth login
 ```
 
-### Step 2: Review the Digital Worker configuration
+### Step 2: Choose a unique agent name
+
+Before the first deployment, each tester must update [azure.yaml](./azure.yaml) with a unique name. This prevents multiple testers from creating or publishing the same Foundry agent when they use the same Foundry project or Microsoft 365 tenant.
+
+Change the three highlighted values, using your own short identifier. For example, Jian can use `jian-dw-test`:
+
+```yaml
+services:
+  foundry-autopilot-dw: # Keep this service key unchanged.
+    name: foundry-autopilot-dw-jian-dw-test
+    displayName: Foundry Autopilot DW Jian DW Test (Python, Activity)
+    activity:
+      publish:
+        agentDisplayName: Foundry Autopilot DW Jian DW Test (Python, Activity)
+```
+
+- `name` is the unique Foundry agent name used by `azd deploy`.
+- `displayName` is the name shown in Foundry.
+- `agentDisplayName` is the name published to Microsoft 365.
+- Do not change the `foundry-autopilot-dw` service key. azd uses it to create environment values such as `AGENT_FOUNDRY_AUTOPILOT_DW_NAME`.
+
+Use lowercase letters, numbers, and hyphens for `name`. Keep the display names unique enough for tenant administrators and testers to identify the correct Digital Worker.
+
+> Do this before `azd deploy`. Changing `name` later creates a separate Foundry agent; it does not rename an already deployed agent.
+
+### Step 3: Review the Digital Worker configuration
 
 The Digital Worker settings are declared in [azure.yaml](./azure.yaml):
 
 ```yaml
 activity:
-   useCase: digital_worker
-   publish:
-      publishAsAutopilot: true
-      publishScope: tenant
+  useCase: digital_worker
+  publish:
+    publishAsAutopilot: true
+    publishScope: tenant
 ```
 
 - `useCase: digital_worker` enables the blueprint-based Digital Worker deployment flow.
@@ -115,7 +140,7 @@ Before deploying, you can customize:
 - **MCP tools:** [ToolingManifest.json](./src/hello_world_a365_agent/ToolingManifest.json) - [Learn more](https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview)
 - **Microsoft 365 metadata:** the `activity.publish` section in [azure.yaml](./azure.yaml)
 
-### Step 3: Provision Azure resources
+### Step 4: Provision Azure resources
 
 > **📍 Region availability:** This sample uses [Foundry hosted agents](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/quickstart-hosted-agent?pivots=azd). Your Foundry account and other resources must be in a region where hosted agents are available. At the time of writing, supported regions are:
 >
@@ -127,7 +152,7 @@ azd provision
 
 This creates the Foundry account and project, Azure Container Registry, model deployment, role assignments, and other supporting infrastructure. It does not publish the Digital Worker to Microsoft 365.
 
-### Step 4: Build and deploy the Digital Worker
+### Step 5: Build and deploy the Digital Worker
 
 ```powershell
 azd deploy
@@ -157,7 +182,7 @@ AGENT_FOUNDRY_AUTOPILOT_DW_BLUEPRINT_CLIENT_ID
 
 > After `azd deploy`, the Digital Worker definition and its managed blueprint exist in Foundry, but no personal Digital Worker instances exist yet. Instances are created through the Microsoft 365/Teams activation flow after publishing.
 
-### Step 5: Publish to Microsoft 365
+### Step 6: Publish to Microsoft 365
 
 Publish using the scope configured in `azure.yaml` (`tenant` in this sample):
 
@@ -183,9 +208,7 @@ Use `--debug` to log the final publish URL and JSON request body when troublesho
 azd ai agent publish --debug
 ```
 
-The manual scripts under [scripts](./scripts/) are retained for reference only. Do not run `post-provision.ps1`, `agent-creation-script.ps1`, or `publish-digital-worker.ps1` when using the new extension; `azd deploy` and `azd ai agent publish` now own those operations.
-
-### Step 6: Complete activation in Microsoft 365
+### Step 7: Complete activation in Microsoft 365
 
 The next action depends on the publish scope.
 
