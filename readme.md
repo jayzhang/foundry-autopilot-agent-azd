@@ -1,6 +1,6 @@
-# 🤖 Foundry Autopilot Agent Example
+# 🤖 Foundry Digital Worker Agent Example
 
-> A minimal example of deploying a Foundry A365 agent with Azure Developer CLI
+> A minimal example of provisioning, deploying, and publishing a Foundry Digital Worker with Azure Developer CLI.
 
 ---
 
@@ -12,9 +12,9 @@ Ensure you have the following installed:
 
 | Requirement | Description |
 |-------------|-------------|
-| [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) | Infrastructure deployment tool |
+| [Azure Developer CLI 1.31.1+](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) | Infrastructure deployment tool and extension host |
 | [Python 3.11+](https://www.python.org/downloads/) | Agent runtime (built and packaged inside the Docker image) |
-| [Docker](https://www.docker.com/products/docker-desktop/) | Required for the local ACR build step (or use `az acr build` directly) |
+| [Docker](https://www.docker.com/products/docker-desktop/) | Optional for local image work; this sample uses a remote container build |
 
 ### 🔐 Required Permissions
 
@@ -23,11 +23,67 @@ Ensure you have the following installed:
 
 ---
 
+## Install the Digital Worker-enabled azd extension
+
+This sample requires the `azure.ai.agents` changes from
+[Azure/azure-dev#9610](https://github.com/Azure/azure-dev/pull/9610), or a later published extension version that contains those changes.
+
+Until that change is released, use the cross-platform extension bundle distributed with this sample:
+
+```text
+artifacts/azure-ai-agents_1.0.0-beta.10.zip
+```
+
+The same bundle supports Windows, macOS, and Linux. It was built from PR commit
+`0e8f902cc833561d2c1228f017e6f39d9aab41cc` and has this SHA-256 checksum:
+
+```text
+26EBE00F52ADA5FBC7502697332E08C2CA29F0FDA7A9D6566203386F6CF92DA8
+```
+
+Verify the checksum before installing it.
+
+PowerShell:
+
+```powershell
+(Get-FileHash ".\artifacts\azure-ai-agents_1.0.0-beta.10.zip" -Algorithm SHA256).Hash
+```
+
+macOS or Linux:
+
+```bash
+shasum -a 256 ./artifacts/azure-ai-agents_1.0.0-beta.10.zip
+```
+
+The bundle references two public extension dependencies. Install those dependencies first, then install the bundled PR build:
+
+```powershell
+azd extension install azure.ai.inspector
+azd extension install azure.ai.projects
+azd extension install "./artifacts/azure-ai-agents_1.0.0-beta.10.zip" --force
+```
+
+`--force` is required because this test bundle and the currently published extension use the same `1.0.0-beta.10` version number. Verify that the bundled version is active:
+
+```powershell
+azd extension list
+```
+
+The installed `azure.ai.agents` row should show version `1.0.0-beta.10` with `SOURCE` set to `bundle`.
+
+> If you received this sample as a Git clone instead of a shared folder or archive, the bundle may be missing because `artifacts/` is intentionally excluded from Git. Obtain the ZIP from the person who shared this test build before continuing.
+
+After the feature is released, install or upgrade the published extension instead:
+
+```powershell
+azd extension install azure.ai.agents --force
+```
+
 ## 🚀 Quick Start
 
 ### Step 1: Authenticate
 
-Login to your Azure tenant and authenticate with Azure Developer CLI. Depending on your tenant's security settings, `az login` alone may be sufficient, or you may need to additionally sign in for the specific scopes used by the deployment scripts.
+Sign in to the Azure tenant that will own the Azure resources and Microsoft 365 publication, then authenticate Azure Developer CLI.
 
 ```powershell
 # Login to Azure CLI
@@ -37,59 +93,134 @@ az login
 azd auth login
 ```
 
-### Step 2: Deploy Everything
+### Step 2: Review the Digital Worker configuration
+
+The Digital Worker settings are declared in [azure.yaml](./azure.yaml):
+
+```yaml
+activity:
+   useCase: digital_worker
+   publish:
+      publishAsAutopilot: true
+      publishScope: tenant
+```
+
+- `useCase: digital_worker` enables the blueprint-based Digital Worker deployment flow.
+- `publishAsAutopilot: true` publishes an Agent 365 Digital Worker instead of a simple Activity agent.
+- `publishScope` controls Microsoft 365 distribution. This sample defaults to `tenant`; an explicit `--scope` on the publish command takes precedence.
+
+Before deploying, you can customize:
+
+- **Agent instructions:** [agent.py](./src/hello_world_a365_agent/agent.py) (the `AGENT_PROMPT` constant on `FoundryDigitalWorkerAgent`)
+- **MCP tools:** [ToolingManifest.json](./src/hello_world_a365_agent/ToolingManifest.json) - [Learn more](https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview)
+- **Microsoft 365 metadata:** the `activity.publish` section in [azure.yaml](./azure.yaml)
+
+### Step 3: Provision Azure resources
 
 > **📍 Region availability:** This sample uses [Foundry hosted agents](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/quickstart-hosted-agent?pivots=azd). Your Foundry account and other resources must be in a region where hosted agents are available. At the time of writing, supported regions are:
 >
 > Australia East, Brazil South, Canada Central, Canada East, East US, East US 2, France Central, Germany West Central, Italy North, Japan East, Korea Central, North Central US, Norway East, Poland Central, South Africa North, South Central US, South India, Southeast Asia, Spain Central, Sweden Central, Switzerland North, UAE North, UK South, West Central US, West US, West US 3.
 
-#### Optional: Customize Your Agent
-
-Before deploying, you can customize:
-- **Agent instructions:** [agent.py](./src/hello_world_a365_agent/agent.py) (the `AGENT_PROMPT` constant on `FoundryDigitalWorkerAgent`)
-- **MCP tools:** [ToolingManifest.json](./src/hello_world_a365_agent/ToolingManifest.json) - [Learn more](https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview)
-
-#### Deploy
-
-Ensure Docker is running, then execute:
-
 ```powershell
 azd provision
 ```
 
-After deployment completes, retrieve your resource values:
+This creates the Foundry account and project, Azure Container Registry, model deployment, role assignments, and other supporting infrastructure. It does not publish the Digital Worker to Microsoft 365.
+
+### Step 4: Build and deploy the Digital Worker
+
+```powershell
+azd deploy
+```
+
+The extension performs the hosted-agent deployment flow:
+
+1. Builds and pushes the container image using the remote build configured in `azure.yaml`.
+2. Creates a new hosted-agent version.
+3. Waits for the deployed version to become ready.
+4. Reads the managed Agent Identity Blueprint client ID returned by Foundry.
+5. Saves the blueprint client ID in the azd environment for `azd ai agent publish`.
+
+Inspect the resulting environment values:
 
 ```powershell
 azd env get-values
 ```
 
-> **📌 What to expect after deployment:**  
-> After `azd provision` completes successfully, you will see the **AgentIdentityBlueprint** in the Agents registry. You will **not** see any agent instances yet. This is expected behavior - you must first approve the agent blueprint and then create instances based on it.
+Look for values similar to:
 
-### Step 3: Approve the Agent Blueprint
+```text
+AGENT_FOUNDRY_AUTOPILOT_DW_NAME
+AGENT_FOUNDRY_AUTOPILOT_DW_PROJECT_ENDPOINT
+AGENT_FOUNDRY_AUTOPILOT_DW_BLUEPRINT_CLIENT_ID
+```
 
-**Important:** The first step is to approve the **agent blueprint** itself. Agent instances will be created in Step 4.
+> After `azd deploy`, the Digital Worker definition and its managed blueprint exist in Foundry, but no personal Digital Worker instances exist yet. Instances are created through the Microsoft 365/Teams activation flow after publishing.
 
-1. Navigate to the [Microsoft 365 admin center](https://admin.cloud.microsoft/?#/agents/all/requested)
-2. Under **Requests**, locate your **agent blueprint**:
-   ![Find your agent blueprint in A365](image.png)
+### Step 5: Publish to Microsoft 365
 
-3. Click the **Approve request and activate** button to approve the blueprint:
-   ![Screenshot of the agent blueprint approval dialog with the 'Approve request and activate' button highlighted](image-1.png)
+Publish using the scope configured in `azure.yaml` (`tenant` in this sample):
 
-### Step 4: Create Agent Instances
+```powershell
+azd ai agent publish
+```
 
-After approving the agent blueprint, you can create agent instances based on it:
+The extension reads the deployed agent name, project endpoint, blueprint client ID, and Microsoft 365 metadata from the azd project. It then calls the Digital Worker publish API with the required agentic-user-template payload.
 
-1. In Microsoft Teams, navigate to **Apps** → **Agents for your team**
-2. Find your agent blueprint and create an instance:
-   ![Screenshot of Microsoft Teams showing the 'Agents for your team' section with an agent listed](image-4.png)
+An explicit command-line scope overrides `activity.publish.publishScope`:
+
+```powershell
+# Publish through the tenant catalog and require tenant-admin approval
+azd ai agent publish --scope tenant
+
+# Publish a shareable Teams install link
+azd ai agent publish --scope shared
+```
+
+Use `--debug` to log the final publish URL and JSON request body when troubleshooting:
+
+```powershell
+azd ai agent publish --debug
+```
+
+The manual scripts under [scripts](./scripts/) are retained for reference only. Do not run `post-provision.ps1`, `agent-creation-script.ps1`, or `publish-digital-worker.ps1` when using the new extension; `azd deploy` and `azd ai agent publish` now own those operations.
+
+### Step 6: Complete activation in Microsoft 365
+
+The next action depends on the publish scope.
+
+#### Tenant scope
+
+Tenant publish submits the Digital Worker for tenant administration. The command prints the approval URL and does not print an install link before approval.
+
+1. Open [Requested agents in the Microsoft 365 admin center](https://admin.cloud.microsoft/?#/agents/all/requested).
+2. Locate the Digital Worker request.
+3. Select **Approve request and activate**.
+4. After approval, users can open the Digital Worker in Teams and create their personal instances.
+
+![Find your Digital Worker request in Agent 365](image.png)
+
+![Approve and activate the Digital Worker](image-1.png)
+
+#### Shared scope
+
+Shared publish returns a Teams install link that can be sent to users in the target tenant.
+
+1. Open the install link while signed in to the target tenant in Teams.
+2. Add or join the Digital Worker.
+3. If the template is not active in that tenant, the first attempt to create an instance submits an activation request.
+4. A tenant admin approves the request at [Requested agents](https://admin.cloud.microsoft/?#/agents/all/requested).
+5. Reopen the install link and create the personal instance.
+
+Tenant policy, blueprint permissions, admin consent, and Agent 365 readiness can still restrict a shared Digital Worker. `shared` changes discovery and distribution; it does not make the Digital Worker universally accessible.
+
+![Create a Digital Worker instance from Teams](image-4.png)
 
 ---
 
 ## 🏗️ Architecture Overview
 
-This deployment orchestrates four key components to create a fully functional A365 agent:
+The new azd extension orchestrates four key components to create a fully functional Digital Worker:
 
 ### 1️⃣ Creating a Foundry Project
 
@@ -109,7 +240,7 @@ Creates the hosted agent using the Docker image above. Foundry creates and manag
 
 📚 [Learn more about agent deployment](https://github.com/microsoft/container_agents_docs?tab=readme-ov-file#step-2-deploy-agent)
 
-### 4️⃣ Publishing to Your Organization
+### 4️⃣ Publishing to Microsoft 365
 
 Publishes the application to Microsoft 365 via the Foundry API, creating a hireable autopilot agent with:
 
@@ -117,7 +248,7 @@ Publishes the application to Microsoft 365 via the Foundry API, creating a hirea
 - Agent blueprint ID
 - Autopilot designation
 
-> **⚠️ Important:** An administrator must approve the agent before it becomes available for hiring.
+For tenant scope, an administrator approves and activates the Digital Worker before users create instances. For shared scope, publishing returns an install link, but the first instance request can still require template activation by a tenant admin.
 
 ---
 
