@@ -3,11 +3,11 @@
 requiredVersions:
   extensions:
     azure.ai.agents: '>=1.0.0-beta.4'
-name: foundry-autopilot-dw
+name: autopilotazd0819
 services:
   ai-project:
     host: azure.ai.project
-  foundry-autopilot-dw:
+  autopilotazd0819:
     host: azure.ai.agent
     metadata:
       tags:
@@ -20,8 +20,8 @@ services:
     uses:
       - ai-project
     kind: hosted
-    name: foundry-autopilot-dw
-    displayName: Foundry Autopilot DW (Python, Activity)
+    name: autopilotazd0819
+    displayName: Foundry Autopilot AZD 0819
     description: >
       A  real sample agent using the Activity protocol with a bring-your-own
       approach. Uses the M365 Agents SDK for
@@ -40,7 +40,7 @@ services:
         publishScope: tenant
         canRespondWithoutMention: true
         appVersion: 1.0.0
-        agentDisplayName: Foundry Autopilot DW (Python, Activity)
+        agentDisplayName: Foundry Autopilot AZD 0819
         shortDescription: Foundry A365 Agent deployed via Azure Developer CLI
         fullDescription: A Foundry A365 agent example that demonstrates integration with Microsoft 365 and Azure Cognitive Services.
         developerName: Azure Developer
