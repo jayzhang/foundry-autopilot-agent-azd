@@ -3,11 +3,15 @@
 requiredVersions:
   extensions:
     azure.ai.agents: '>=1.0.0-beta.4'
-name: autopilotazd0819
+name: autopilocdemo0819
+hooks:
+  postdeploy:
+    shell: pwsh
+    run: ./scripts/grant-agent-model-access.ps1 -ServiceName autopilocdemo0819
 services:
   ai-project:
     host: azure.ai.project
-  autopilotazd0819:
+  autopilocdemo0819:
     host: azure.ai.agent
     metadata:
       tags:
@@ -20,8 +24,8 @@ services:
     uses:
       - ai-project
     kind: hosted
-    name: autopilotazd0819
-    displayName: Foundry Autopilot AZD 0819
+    name: autopilocdemo0819
+    displayName: autopilocdemo0819
     description: >
       A  real sample agent using the Activity protocol with a bring-your-own
       approach. Uses the M365 Agents SDK for
@@ -33,6 +37,17 @@ services:
     agentEndpoint:
       protocols:
         - activity
+    environmentVariables:
+      # Values are resolved from the active azd environment during deploy and
+      # become definition.environment_variables in the hosted-agent request.
+      - name: CONNECTIONS__SERVICE_CONNECTION__SETTINGS__AUTHORITY
+        value: https://login.microsoftonline.com/${AZURE_TENANT_ID}
+      - name: CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID
+        value: ${AZURE_TENANT_ID}
+      - name: AzureOpenAIEndpoint
+        value: https://${AZURE_AI_ACCOUNT_NAME}.openai.azure.com/
+      - name: ModelDeployment
+        value: ${modelName}
     activity:
       useCase: digital_worker
       publish:
@@ -40,7 +55,7 @@ services:
         publishScope: tenant
         canRespondWithoutMention: true
         appVersion: 1.0.0
-        agentDisplayName: Foundry Autopilot AZD 0819
+        agentDisplayName: autopilocdemo0819
         shortDescription: Foundry A365 Agent deployed via Azure Developer CLI
         fullDescription: A Foundry A365 agent example that demonstrates integration with Microsoft 365 and Azure Cognitive Services.
         developerName: Azure Developer

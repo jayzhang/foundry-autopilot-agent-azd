@@ -23,7 +23,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import socket
 from os import environ
 from typing import Optional
 
@@ -598,8 +597,12 @@ class GenericAgentHost:
         middlewares.append(anonymous_claims)
         app = Application(middlewares=middlewares)
 
+        # Foundry forwards Activity-protocol traffic to /activity/messages,
+        # while the Bot Framework emulator uses /api/messages locally.
         app.router.add_post("/api/messages", entry_point)
         app.router.add_get("/api/messages", lambda _: Response(status=200))
+        app.router.add_post("/activity/messages", entry_point)
+        app.router.add_get("/activity/messages", lambda _: Response(status=200))
         app.router.add_get("/", root)
         app.router.add_get("/liveness", root)
         app.router.add_get("/readiness", root)
@@ -612,14 +615,8 @@ class GenericAgentHost:
         app.on_startup.append(lambda app: self.initialize_agent())
         app.on_shutdown.append(lambda app: self.cleanup())
 
-        desired_port = int(environ.get("PORT", 8088))
-        port = desired_port
+        port = int(environ.get("PORT", 8088))
         host_addr = environ.get("HOST", "0.0.0.0")
-
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.settimeout(0.5)
-            if s.connect_ex(("127.0.0.1", desired_port)) == 0:
-                port = desired_port + 1
 
         print("=" * 80)
         print(f"🏢 {self.agent_class.__name__}")

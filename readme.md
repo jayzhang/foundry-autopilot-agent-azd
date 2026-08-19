@@ -19,7 +19,12 @@ Ensure you have the following installed:
 ### 🔐 Required Permissions
 
 - **Owner** role on the Azure subscription
-- **Azure AI User** or **Cognitive Services User** role at subscription or resource group level
+- **Foundry User** or **Cognitive Services User** role on the Foundry project
+
+The `postdeploy` hook grants the deployed hosted-agent instance identity the
+**Cognitive Services User** role on the Foundry account so the container can
+call the Azure OpenAI Responses API. The deployer therefore needs permission to
+create role assignments; **Owner** satisfies both requirements.
 
 ---
 
@@ -101,8 +106,8 @@ Change the three highlighted values, using your own short identifier. For exampl
 
 ```yaml
 services:
-  foundry-autopilot-dw: # Keep this service key unchanged.
-    name: foundry-autopilot-dw-jian-dw-test
+  autopilocdemo0819: # Keep this service key unchanged.
+    name: jian-dw-test
     displayName: Foundry Autopilot DW Jian DW Test (Python, Activity)
     activity:
       publish:
@@ -112,7 +117,7 @@ services:
 - `name` is the unique Foundry agent name used by `azd deploy`.
 - `displayName` is the name shown in Foundry.
 - `agentDisplayName` is the name published to Microsoft 365.
-- Do not change the `foundry-autopilot-dw` service key. azd uses it to create environment values such as `AGENT_FOUNDRY_AUTOPILOT_DW_NAME`.
+- Do not change the `autopilocdemo0819` service key. azd uses it to create environment values such as `AGENT_AUTOPILOCDEMO0819_NAME`, and the postdeploy hook uses the same key to grant model access.
 
 Use lowercase letters, numbers, and hyphens for `name`. Keep the display names unique enough for tenant administrators and testers to identify the correct Digital Worker.
 
@@ -133,6 +138,27 @@ activity:
 - `useCase: digital_worker` enables the blueprint-based Digital Worker deployment flow.
 - `publishAsAutopilot: true` publishes an Agent 365 Digital Worker instead of a simple Activity agent.
 - `publishScope` controls Microsoft 365 distribution. This sample defaults to `tenant`; an explicit `--scope` on the publish command takes precedence.
+
+The same service defines the runtime settings passed to the hosted-agent
+container during `azd deploy`:
+
+```yaml
+environmentVariables:
+  - name: CONNECTIONS__SERVICE_CONNECTION__SETTINGS__AUTHORITY
+    value: https://login.microsoftonline.com/${AZURE_TENANT_ID}
+  - name: CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID
+    value: ${AZURE_TENANT_ID}
+  - name: AzureOpenAIEndpoint
+    value: https://${AZURE_AI_ACCOUNT_NAME}.openai.azure.com/
+  - name: ModelDeployment
+    value: ${modelName}
+```
+
+`azd deploy` resolves `${...}` from the active azd environment and sends these
+values as `definition.environment_variables` when it creates the hosted-agent
+version. `FOUNDRY_AGENT_DEFAULT_INSTANCE_CLIENT_ID` and
+`FOUNDRY_AGENT_BLUEPRINT_CLIENT_ID` are supplied by the Foundry hosted-agent
+runtime; they must not be hard-coded in `azure.yaml`.
 
 Before deploying, you can customize:
 
@@ -165,6 +191,8 @@ The extension performs the hosted-agent deployment flow:
 3. Waits for the deployed version to become ready.
 4. Reads the managed Agent Identity Blueprint client ID returned by Foundry.
 5. Saves the blueprint client ID in the azd environment for `azd ai agent publish`.
+6. Runs `scripts/grant-agent-model-access.ps1` to grant the deployed instance
+  identity access to the Azure OpenAI model deployment.
 
 Inspect the resulting environment values:
 
@@ -175,9 +203,10 @@ azd env get-values
 Look for values similar to:
 
 ```text
-AGENT_FOUNDRY_AUTOPILOT_DW_NAME
-AGENT_FOUNDRY_AUTOPILOT_DW_PROJECT_ENDPOINT
-AGENT_FOUNDRY_AUTOPILOT_DW_BLUEPRINT_CLIENT_ID
+AGENT_AUTOPILOCDEMO0819_NAME
+AGENT_AUTOPILOCDEMO0819_PROJECT_ENDPOINT
+AGENT_AUTOPILOCDEMO0819_BLUEPRINT_CLIENT_ID
+AGENT_AUTOPILOCDEMO0819_INSTANCE_IDENTITY_PRINCIPAL_ID
 ```
 
 > After `azd deploy`, the Digital Worker definition and its managed blueprint exist in Foundry, but no personal Digital Worker instances exist yet. Instances are created through the Microsoft 365/Teams activation flow after publishing.
@@ -198,8 +227,6 @@ An explicit command-line scope overrides `activity.publish.publishScope`:
 # Publish through the tenant catalog and require tenant-admin approval
 azd ai agent publish --scope tenant
 
-# Publish a shareable Teams install link
-azd ai agent publish --scope shared
 ```
 
 Use `--debug` to log the final publish URL and JSON request body when troubleshooting:
@@ -224,20 +251,6 @@ Tenant publish submits the Digital Worker for tenant administration. The command
 ![Find your Digital Worker request in Agent 365](image.png)
 
 ![Approve and activate the Digital Worker](image-1.png)
-
-#### Shared scope
-
-Shared publish returns a Teams install link that can be sent to users in the target tenant.
-
-1. Open the install link while signed in to the target tenant in Teams.
-2. Add or join the Digital Worker.
-3. If the template is not active in that tenant, the first attempt to create an instance submits an activation request.
-4. A tenant admin approves the request at [Requested agents](https://admin.cloud.microsoft/?#/agents/all/requested).
-5. Reopen the install link and create the personal instance.
-
-Tenant policy, blueprint permissions, admin consent, and Agent 365 readiness can still restrict a shared Digital Worker. `shared` changes discovery and distribution; it does not make the Digital Worker universally accessible.
-
-![Create a Digital Worker instance from Teams](image-4.png)
 
 ---
 
