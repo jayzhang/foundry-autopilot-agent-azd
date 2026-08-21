@@ -625,18 +625,43 @@ Comment text: {comment_snippet}
                 response.status_code,
                 response.text,
             )
+            error_body = response.text or "(empty response body)"
             return (
-                "I encountered an error processing your request. "
-                f"Status: {response.status_code}"
+                "I encountered an error processing your request.\n"
+                f"HTTP status: {response.status_code}\n"
+                f"Error response:\n{error_body}"
             )
 
         try:
             response_json = response.json()
-        except Exception:
+        except Exception as ex:
             logger.exception("Failed to parse Responses API response JSON")
-            return ""
+            response_body = response.text or "(empty response body)"
+            return (
+                "The Responses API returned an invalid JSON response.\n"
+                f"Parse error: {ex}\n"
+                f"Raw response:\n{response_body}"
+            )
 
         self._save_response_id(conversation_id, response_json)
+
+        error_records = self._extract_error_records(response_json)
+        if error_records:
+            error_details = json.dumps(
+                error_records,
+                ensure_ascii=False,
+                indent=2,
+                default=str,
+            )
+            logger.error(
+                "Responses API returned tool or response errors: %s",
+                error_details,
+            )
+            return (
+                "I encountered an error processing your request.\n"
+                f"Complete error records:\n{error_details}"
+            )
+
         return self._extract_output_text(response_json)
 
     async def _build_mcp_tools(
@@ -753,6 +778,53 @@ Comment text: {comment_snippet}
     # ------------------------------------------------------------------
     # Response parsing
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _extract_error_records(response_json: dict[str, Any]) -> list[dict[str, Any]]:
+        if not isinstance(response_json, dict):
+            return []
+
+        error_records: list[dict[str, Any]] = []
+        failed_statuses = {"cancelled", "failed", "incomplete"}
+        response_status = str(response_json.get("status", "")).lower()
+        if (
+            response_json.get("error") is not None
+            or response_json.get("incomplete_details") is not None
+            or response_status in failed_statuses
+        ):
+            error_records.append(response_json)
+            return error_records
+
+        output = response_json.get("output")
+        if not isinstance(output, list):
+            return error_records
+
+        for item in output:
+            if not isinstance(item, dict):
+                continue
+
+            item_type = str(item.get("type", "")).lower()
+            item_status = str(item.get("status", "")).lower()
+            item_output = item.get("output")
+            structured_output = item_output
+            if isinstance(item_output, str):
+                try:
+                    structured_output = json.loads(item_output)
+                except (TypeError, ValueError):
+                    structured_output = None
+
+            output_is_error = (
+                isinstance(structured_output, dict)
+                and structured_output.get("isError") is True
+            )
+            if item_type.startswith("mcp_") and (
+                item.get("error") is not None
+                or item_status in failed_statuses
+                or output_is_error
+            ):
+                error_records.append(item)
+
+        return error_records
 
     @staticmethod
     def _extract_output_text(response_json: dict[str, Any]) -> str:
