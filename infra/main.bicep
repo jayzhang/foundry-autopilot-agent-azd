@@ -51,11 +51,11 @@ param agentName string = '${environmentName}-autopilot-agent'
 // Model deployment parameters
 // =================================================================================================
 
-@description('Model name')
-param modelName string = 'gpt-4.1-mini'
+// @description('Model name')
+// param modelName string = 'gpt-5-mini'
 
-@description('Model version')
-param modelVersion string = '2025-04-14'
+// @description('Model version')
+// param modelVersion string = '2025-08-07'
 
 // =================================================================================================
 // Common parameters
@@ -90,8 +90,8 @@ module project 'modules/project.bicep' = {
     tags: tags
     cognitiveServicesSku: cognitiveServicesSku
     containerRegistrySku: containerRegistrySku
-    modelName: modelName
-    modelVersion: modelVersion
+    // modelName: modelName
+    // modelVersion: modelVersion
   }
 }
 
@@ -114,4 +114,4 @@ output AZURE_AI_PROJECT_NAME string = projectName
 // Lower camel case avoids ARM SDK mangling of all-caps output names.
 output agentName string = agentName
 
-output modelName string = modelName
+// output modelName string = modelName

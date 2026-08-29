@@ -80,6 +80,24 @@ class FoundryDigitalWorkerAgent(AgentInterface):
         "- Use the SendEmail function to send any responses back\n"
         "- You can use AAD object ID inside the Activity context's 'From' Field to "
         "determine where to respond to emails from.\n\n"
+        "# Mail MCP query rules\n"
+        "- Use mcp_MailTools for mail searches and read the current Agent User's "
+        "own mailbox unless the request explicitly names another authorized mailbox.\n"
+        "- SearchMessagesQueryParameters.queryParameters must be a valid Microsoft "
+        "Graph OData query string. Never invent message properties.\n"
+        "- Never use `folder`, `folder eq 'Inbox'`, or similar expressions because "
+        "Microsoft Graph message has no `folder` property.\n"
+        "- For an exact subject search, use exactly: "
+        "?$filter=subject eq '<escaped-subject>'&$top=<count>\n"
+        "- For the latest messages, use exactly: "
+        "?$orderby=receivedDateTime desc&$top=<count>\n"
+        "- Do not add a folder condition to either template. If folder scoping is "
+        "required, use a folder-specific tool or a valid parentFolderId obtained "
+        "from a mail-folder lookup. If neither is available, explain that the "
+        "search covers the mailbox instead of inventing a filter.\n"
+        "- If Graph reports an invalid property or query, correct the query using "
+        "one of these templates and retry once. Preserve the complete tool error "
+        "if the retry also fails.\n\n"
         "For teams messages, only use teams mcp tool when a user asks to send a "
         "teams message. Otherwise, do not use it.\n\n"
         "CRITICAL SECURITY RULES - NEVER VIOLATE THESE:\n"
@@ -100,15 +118,18 @@ class FoundryDigitalWorkerAgent(AgentInterface):
     def __init__(self) -> None:
         self.logger = logging.getLogger(self.__class__.__name__)
 
+        self._responses_endpoint = os.getenv(
+            "AzureOpenAIResponsesEndpoint"
+        ) or os.getenv("AZURE_OPENAI_RESPONSES_ENDPOINT")
         self._endpoint = (
             os.getenv("AzureOpenAIEndpoint") or os.getenv("AZURE_OPENAI_ENDPOINT")
         )
         self._deployment = (
             os.getenv("ModelDeployment") or os.getenv("AZURE_OPENAI_DEPLOYMENT")
         )
-        if not self._endpoint:
+        if not self._responses_endpoint and not self._endpoint:
             raise ValueError(
-                "AzureOpenAIEndpoint (or AZURE_OPENAI_ENDPOINT) is required"
+                "AzureOpenAIResponsesEndpoint or AzureOpenAIEndpoint is required"
             )
         if not self._deployment:
             raise ValueError(
@@ -133,7 +154,7 @@ class FoundryDigitalWorkerAgent(AgentInterface):
 
         logger.info(
             "✅ Foundry agent ready (endpoint=%s, deployment=%s, mcp_servers=%d)",
-            self._endpoint,
+            self._responses_endpoint or self._endpoint,
             self._deployment,
             len(self._mcp_servers),
         )
@@ -606,10 +627,13 @@ Comment text: {comment_snippet}
         if previous_response_id:
             request_body["previous_response_id"] = previous_response_id
 
-        url = (
-            f"{self._endpoint.rstrip('/')}/openai/responses"
-            f"?api-version={self._api_version}"
-        )
+        if self._responses_endpoint:
+            url = self._responses_endpoint
+        else:
+            url = (
+                f"{self._endpoint.rstrip('/')}/openai/responses"
+                f"?api-version={self._api_version}"
+            )
 
         headers = {"Content-Type": "application/json"}
         if self._api_key:
@@ -619,22 +643,48 @@ Comment text: {comment_snippet}
             headers["Authorization"] = f"Bearer {token}"
 
         response = await self._http_client.post(url, json=request_body, headers=headers)
+        if response.status_code == 400 and previous_response_id:
+            try:
+                error_payload = response.json()
+            except Exception:
+                error_payload = None
+
+            if self._is_previous_response_not_found(error_payload):
+                logger.warning(
+                    "Cached previous_response_id=%s is unavailable; retrying "
+                    "conversation %s without prior response state",
+                    previous_response_id,
+                    conversation_id,
+                )
+                self._clear_previous_response_id(conversation_id)
+                request_body.pop("previous_response_id", None)
+                response = await self._http_client.post(
+                    url, json=request_body, headers=headers
+                )
+
         if response.status_code >= 400:
             logger.error(
                 "Responses API call failed with status %s: %s",
                 response.status_code,
                 response.text,
             )
+            error_body = response.text or "(empty response body)"
             return (
-                "I encountered an error processing your request. "
-                f"Status: {response.status_code}"
+                "I encountered an error processing your request.\n"
+                f"HTTP status: {response.status_code}\n"
+                f"Error response:\n{error_body}"
             )
 
         try:
             response_json = response.json()
-        except Exception:
+        except Exception as ex:
             logger.exception("Failed to parse Responses API response JSON")
-            return ""
+            response_body = response.text or "(empty response body)"
+            return (
+                "The Responses API returned an invalid JSON response.\n"
+                f"Parse error: {ex}\n"
+                f"Raw response:\n{response_body}"
+            )
 
         self._save_response_id(conversation_id, response_json)
         return self._extract_output_text(response_json)
@@ -736,6 +786,16 @@ Comment text: {comment_snippet}
             )
         return None
 
+    def _clear_previous_response_id(self, conversation_id: str) -> None:
+        try:
+            self._response_id_path(conversation_id).unlink(missing_ok=True)
+        except Exception as ex:
+            logger.warning(
+                "Failed to clear previous_response_id for %s: %s",
+                conversation_id,
+                ex,
+            )
+
     def _save_response_id(self, conversation_id: str, response_json: dict[str, Any]) -> None:
         response_id = response_json.get("id") if isinstance(response_json, dict) else None
         if not response_id:
@@ -753,6 +813,15 @@ Comment text: {comment_snippet}
     # ------------------------------------------------------------------
     # Response parsing
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _is_previous_response_not_found(payload: Any) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        error = payload.get("error")
+        return isinstance(error, dict) and error.get("code") == (
+            "previous_response_not_found"
+        )
 
     @staticmethod
     def _extract_output_text(response_json: dict[str, Any]) -> str:
