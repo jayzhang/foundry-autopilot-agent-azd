@@ -15,8 +15,8 @@ param containerRegistrySku string = 'Basic'
 // Cognitive Services account properties
 param publicNetworkAccess string = 'Enabled'
 
-param modelName string
-param modelVersion string
+// param modelName string
+// param modelVersion string
 
 // Cognitive Services Account
 resource account 'Microsoft.CognitiveServices/accounts@2025-09-01' = {
@@ -97,21 +97,21 @@ resource cogServicesUserRoleAssignment 'Microsoft.Authorization/roleAssignments@
 }
 
 
-resource modelDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
-  name: modelName
-  parent: account
-  sku: {
-    name: 'GlobalStandard'
-    capacity: 10
-  }
-  properties: {
-    model: {
-      format: 'OpenAI'
-      name: modelName
-      version: modelVersion
-    }
-  }
-}
+// resource modelDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+//   name: modelName
+//   parent: account
+//   sku: {
+//     name: 'GlobalStandard'
+//     capacity: 10
+//   }
+//   properties: {
+//     model: {
+//       format: 'OpenAI'
+//       name: modelName
+//       version: modelVersion
+//     }
+//   }
+// }
 
 
 output acrloginServer string = containerRegistry.properties.loginServer

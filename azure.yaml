@@ -3,7 +3,7 @@
 requiredVersions:
   extensions:
     azure.ai.agents: '>=1.0.0-beta.4'
-name: autopilotdemo0820
+name: autopilotdemo0829
 # hooks:
 #   postdeploy:
 #     shell: pwsh
@@ -11,7 +11,7 @@ name: autopilotdemo0820
 services:
   ai-project:
     host: azure.ai.project
-  autopilotdemo0820:
+  autopilotdemo0829:
     host: azure.ai.agent
     metadata:
       tags:
@@ -24,8 +24,8 @@ services:
     uses:
       - ai-project
     kind: hosted
-    name: autopilotdemo0820
-    displayName: autopilotdemo0820
+    name: autopilotdemo0829
+    displayName: autopilotdemo0829
     description: >
       A  real sample agent using the Activity protocol with a bring-your-own
       approach. Uses the M365 Agents SDK for
@@ -45,7 +45,7 @@ services:
       - name: CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID
         value: ${AZURE_TENANT_ID}
       - name: AzureOpenAIResponsesEndpoint
-        value: https://${AZURE_AI_ACCOUNT_NAME}.services.ai.azure.com/openai/v1/responses
+        value: https://autopilotdemo0820devacct.services.ai.azure.com/openai/v1/responses
       - name: ModelDeployment
         value: gpt-5-mini
     activity:
@@ -54,18 +54,25 @@ services:
         publishScope: tenant
         canRespondWithoutMention: true
         appVersion: 1.0.0
-        agentDisplayName: autopilotdemo0820
+        agentDisplayName: autopilotdemo0829
         shortDescription: Foundry A365 Agent deployed via Azure Developer CLI
         fullDescription: A Foundry A365 agent example that demonstrates integration with Microsoft 365 and Azure Cognitive Services.
         developerName: Azure Developer
         developerWebsiteUrl: https://azure.microsoft.com
         privacyUrl: https://privacy.microsoft.com
         termsOfUseUrl: https://www.microsoft.com/legal/terms-of-use
-        agenticUserTemplate:
-          id: digitalWorkerTemplate
-          file: agenticUserTemplateManifest.json
-          schemaVersion: 0.1.0-preview
-          communicationProtocol: activityProtocol
+        optionalPermissionScopes:
+          - resourceAppId: ea9ffc3e-8a23-4a7d-836d-234d7c7565c1
+            scopes:
+              - McpServers.Word.All
+              - McpServers.Mail.All
+              - McpServers.OneDriveSharepoint.All
+              - McpServers.Teams.All
+              - McpServers.Excel.All
+              - McpServers.Calendar.All
+          # - resourceAppId: 2a72489c-aab2-4b65-b93a-a91edccf33b8
+          #   scopes:
+          #     - Ado.Mcp.Tools
     container:
       resources:
         cpu: '0.5'

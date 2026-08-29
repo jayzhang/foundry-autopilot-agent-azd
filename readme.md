@@ -131,13 +131,12 @@ The Digital Worker settings are declared in [azure.yaml](./azure.yaml):
 activity:
   useCase: digital_worker
   publish:
-    publishAsAutopilot: true
     publishScope: tenant
 ```
 
 - `useCase: digital_worker` enables the blueprint-based Digital Worker deployment flow.
-- `publishAsAutopilot: true` publishes an Agent 365 Digital Worker instead of a simple Activity agent.
 - `publishScope` controls Microsoft 365 distribution. This sample defaults to `tenant`; an explicit `--scope` on the publish command takes precedence.
+- Optional Digital Worker controls like `optionalPermissionScopes` and `accessBoundaries` can be configured under `activity.publish` when needed.
 
 The same service defines the runtime settings passed to the hosted-agent
 container during `azd deploy`:
@@ -219,7 +218,7 @@ Publish using the scope configured in `azure.yaml` (`tenant` in this sample):
 azd ai agent publish
 ```
 
-The extension reads the deployed agent name, project endpoint, blueprint client ID, and Microsoft 365 metadata from the azd project. It then calls the Digital Worker publish API with the required agentic-user-template payload.
+The extension reads the deployed agent name, project endpoint, blueprint client ID, and Microsoft 365 metadata from the azd project. It then calls the Digital Worker publish API using the current publish payload contract.
 
 An explicit command-line scope overrides `activity.publish.publishScope`:
 
