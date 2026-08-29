@@ -4,10 +4,10 @@ requiredVersions:
   extensions:
     azure.ai.agents: '>=1.0.0-beta.4'
 name: autopilotdemo0820
-hooks:
-  postdeploy:
-    shell: pwsh
-    run: ./scripts/grant-agent-model-access.ps1 -ServiceName autopilotdemo0820
+# hooks:
+#   postdeploy:
+#     shell: pwsh
+#     run: ./scripts/grant-agent-model-access.ps1 -ServiceName autopilotdemo0820
 services:
   ai-project:
     host: azure.ai.project
@@ -44,10 +44,10 @@ services:
         value: https://login.microsoftonline.com/${AZURE_TENANT_ID}
       - name: CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID
         value: ${AZURE_TENANT_ID}
-      - name: AzureOpenAIEndpoint
-        value: https://${AZURE_AI_ACCOUNT_NAME}.openai.azure.com/
+      - name: AzureOpenAIResponsesEndpoint
+        value: https://${AZURE_AI_ACCOUNT_NAME}.services.ai.azure.com/openai/v1/responses
       - name: ModelDeployment
-        value: ${modelName}
+        value: gpt-5-mini
     activity:
       useCase: digital_worker
       publish:

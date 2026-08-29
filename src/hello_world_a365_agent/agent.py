@@ -80,6 +80,24 @@ class FoundryDigitalWorkerAgent(AgentInterface):
         "- Use the SendEmail function to send any responses back\n"
         "- You can use AAD object ID inside the Activity context's 'From' Field to "
         "determine where to respond to emails from.\n\n"
+        "# Mail MCP query rules\n"
+        "- Use mcp_MailTools for mail searches and read the current Agent User's "
+        "own mailbox unless the request explicitly names another authorized mailbox.\n"
+        "- SearchMessagesQueryParameters.queryParameters must be a valid Microsoft "
+        "Graph OData query string. Never invent message properties.\n"
+        "- Never use `folder`, `folder eq 'Inbox'`, or similar expressions because "
+        "Microsoft Graph message has no `folder` property.\n"
+        "- For an exact subject search, use exactly: "
+        "?$filter=subject eq '<escaped-subject>'&$top=<count>\n"
+        "- For the latest messages, use exactly: "
+        "?$orderby=receivedDateTime desc&$top=<count>\n"
+        "- Do not add a folder condition to either template. If folder scoping is "
+        "required, use a folder-specific tool or a valid parentFolderId obtained "
+        "from a mail-folder lookup. If neither is available, explain that the "
+        "search covers the mailbox instead of inventing a filter.\n"
+        "- If Graph reports an invalid property or query, correct the query using "
+        "one of these templates and retry once. Preserve the complete tool error "
+        "if the retry also fails.\n\n"
         "For teams messages, only use teams mcp tool when a user asks to send a "
         "teams message. Otherwise, do not use it.\n\n"
         "CRITICAL SECURITY RULES - NEVER VIOLATE THESE:\n"
@@ -100,15 +118,18 @@ class FoundryDigitalWorkerAgent(AgentInterface):
     def __init__(self) -> None:
         self.logger = logging.getLogger(self.__class__.__name__)
 
+        self._responses_endpoint = os.getenv(
+            "AzureOpenAIResponsesEndpoint"
+        ) or os.getenv("AZURE_OPENAI_RESPONSES_ENDPOINT")
         self._endpoint = (
             os.getenv("AzureOpenAIEndpoint") or os.getenv("AZURE_OPENAI_ENDPOINT")
         )
         self._deployment = (
             os.getenv("ModelDeployment") or os.getenv("AZURE_OPENAI_DEPLOYMENT")
         )
-        if not self._endpoint:
+        if not self._responses_endpoint and not self._endpoint:
             raise ValueError(
-                "AzureOpenAIEndpoint (or AZURE_OPENAI_ENDPOINT) is required"
+                "AzureOpenAIResponsesEndpoint or AzureOpenAIEndpoint is required"
             )
         if not self._deployment:
             raise ValueError(
@@ -133,7 +154,7 @@ class FoundryDigitalWorkerAgent(AgentInterface):
 
         logger.info(
             "✅ Foundry agent ready (endpoint=%s, deployment=%s, mcp_servers=%d)",
-            self._endpoint,
+            self._responses_endpoint or self._endpoint,
             self._deployment,
             len(self._mcp_servers),
         )
@@ -606,10 +627,13 @@ Comment text: {comment_snippet}
         if previous_response_id:
             request_body["previous_response_id"] = previous_response_id
 
-        url = (
-            f"{self._endpoint.rstrip('/')}/openai/responses"
-            f"?api-version={self._api_version}"
-        )
+        if self._responses_endpoint:
+            url = self._responses_endpoint
+        else:
+            url = (
+                f"{self._endpoint.rstrip('/')}/openai/responses"
+                f"?api-version={self._api_version}"
+            )
 
         headers = {"Content-Type": "application/json"}
         if self._api_key:
@@ -619,6 +643,25 @@ Comment text: {comment_snippet}
             headers["Authorization"] = f"Bearer {token}"
 
         response = await self._http_client.post(url, json=request_body, headers=headers)
+        if response.status_code == 400 and previous_response_id:
+            try:
+                error_payload = response.json()
+            except Exception:
+                error_payload = None
+
+            if self._is_previous_response_not_found(error_payload):
+                logger.warning(
+                    "Cached previous_response_id=%s is unavailable; retrying "
+                    "conversation %s without prior response state",
+                    previous_response_id,
+                    conversation_id,
+                )
+                self._clear_previous_response_id(conversation_id)
+                request_body.pop("previous_response_id", None)
+                response = await self._http_client.post(
+                    url, json=request_body, headers=headers
+                )
+
         if response.status_code >= 400:
             logger.error(
                 "Responses API call failed with status %s: %s",
@@ -644,24 +687,6 @@ Comment text: {comment_snippet}
             )
 
         self._save_response_id(conversation_id, response_json)
-
-        error_records = self._extract_error_records(response_json)
-        if error_records:
-            error_details = json.dumps(
-                error_records,
-                ensure_ascii=False,
-                indent=2,
-                default=str,
-            )
-            logger.error(
-                "Responses API returned tool or response errors: %s",
-                error_details,
-            )
-            return (
-                "I encountered an error processing your request.\n"
-                f"Complete error records:\n{error_details}"
-            )
-
         return self._extract_output_text(response_json)
 
     async def _build_mcp_tools(
@@ -761,6 +786,16 @@ Comment text: {comment_snippet}
             )
         return None
 
+    def _clear_previous_response_id(self, conversation_id: str) -> None:
+        try:
+            self._response_id_path(conversation_id).unlink(missing_ok=True)
+        except Exception as ex:
+            logger.warning(
+                "Failed to clear previous_response_id for %s: %s",
+                conversation_id,
+                ex,
+            )
+
     def _save_response_id(self, conversation_id: str, response_json: dict[str, Any]) -> None:
         response_id = response_json.get("id") if isinstance(response_json, dict) else None
         if not response_id:
@@ -780,51 +815,13 @@ Comment text: {comment_snippet}
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _extract_error_records(response_json: dict[str, Any]) -> list[dict[str, Any]]:
-        if not isinstance(response_json, dict):
-            return []
-
-        error_records: list[dict[str, Any]] = []
-        failed_statuses = {"cancelled", "failed", "incomplete"}
-        response_status = str(response_json.get("status", "")).lower()
-        if (
-            response_json.get("error") is not None
-            or response_json.get("incomplete_details") is not None
-            or response_status in failed_statuses
-        ):
-            error_records.append(response_json)
-            return error_records
-
-        output = response_json.get("output")
-        if not isinstance(output, list):
-            return error_records
-
-        for item in output:
-            if not isinstance(item, dict):
-                continue
-
-            item_type = str(item.get("type", "")).lower()
-            item_status = str(item.get("status", "")).lower()
-            item_output = item.get("output")
-            structured_output = item_output
-            if isinstance(item_output, str):
-                try:
-                    structured_output = json.loads(item_output)
-                except (TypeError, ValueError):
-                    structured_output = None
-
-            output_is_error = (
-                isinstance(structured_output, dict)
-                and structured_output.get("isError") is True
-            )
-            if item_type.startswith("mcp_") and (
-                item.get("error") is not None
-                or item_status in failed_statuses
-                or output_is_error
-            ):
-                error_records.append(item)
-
-        return error_records
+    def _is_previous_response_not_found(payload: Any) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        error = payload.get("error")
+        return isinstance(error, dict) and error.get("code") == (
+            "previous_response_not_found"
+        )
 
     @staticmethod
     def _extract_output_text(response_json: dict[str, Any]) -> str:
